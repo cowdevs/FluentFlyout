@@ -66,6 +66,10 @@ public static partial class NativeMethods
     internal const int WM_DISPLAYCHANGE = 0x007E;
     internal const int WM_DPICHANGED = 0x02E0;
     internal const int WM_DPICHANGED_AFTERPARENT = 0x02E3;
+    internal const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
+    internal const int OBJID_WINDOW = 0;
+    internal const int CHILDID_SELF = 0;
+    internal const uint WINEVENT_OUTOFCONTEXT = 0;
 
     // SystemParametersInfo Actions
     internal const int SPI_SETWORKAREA = 0x002F;
@@ -374,6 +378,18 @@ public static partial class NativeMethods
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    internal delegate void WinEventProc(IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
+        int idObject, int idChild, uint idEventThread, uint dwmsEventTime);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmodWinEventProc,
+        WinEventProc callback, uint idProcess, uint idThread, uint dwFlags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool UnhookWinEvent(IntPtr hWinEventHook);
     #endregion
 
     #region gdi32.dll

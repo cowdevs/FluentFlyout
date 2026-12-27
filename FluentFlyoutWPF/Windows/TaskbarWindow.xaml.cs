@@ -37,23 +37,31 @@ public partial class TaskbarWindow : Window
     private AutomationElement? _widgetElement;
     private AutomationElement? _trayElement;
     private AutomationElement? _taskbarFrameElement;
+    private IntPtr _taskbarLocationHook;
+    private readonly WinEventProc _taskbarLocationChangedCallback;
     // reference to main window for flyout functions
     private MainWindow? _mainWindow;
     private int _lastSelectedMonitor = -1;
     private IntPtr _lastTaskbarHandle;
     private int _lastAutomationMonitor = -1;
     private bool _positionUpdateInProgress;
+    private bool _isTaskbarAnimating;
     private bool _isClosing;
     private static readonly TimeSpan NormalUpdateInterval = TimeSpan.FromMilliseconds(1500); // slow auto-update for display changes
     private static readonly TimeSpan RetryUpdateInterval = TimeSpan.FromMilliseconds(400);
     private readonly Dictionary<string, Task<(AutomationElement? Element, Rect Bounds)>> _pendingAutomationTasks = [];
     private readonly Dictionary<string, Rect> _automationBounds = [];
 
+    private static readonly TimeSpan AnimationSettleQuietPeriod = TimeSpan.FromMilliseconds(100);
+    private readonly DispatcherTimer _animationSettleTimer;
+
     private GlobalSystemMediaTransportControlsSessionPlaybackStatus? _lastPlaybackStatus;
     private DispatcherTimer? _autoHideTimer;
 
     public TaskbarWindow()
     {
+        _taskbarLocationChangedCallback = OnTaskbarLocationChanged;
+
         // Initialize WPF text services before the widget is parented to Explorer's taskbar.
         // Otherwise opening its first context menu can enter TSF while the taskbar is handling input.
         try
@@ -76,6 +84,16 @@ public partial class TaskbarWindow : Window
         _timer.Interval = NormalUpdateInterval;
         _timer.Tick += (s, e) => UpdatePosition();
         _timer.Start();
+
+        _animationSettleTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = AnimationSettleQuietPeriod
+        };
+        _animationSettleTimer.Tick += (_, _) =>
+        {
+            _animationSettleTimer.Stop();
+            UpdatePosition();
+        };
 
         Show();
     }
@@ -280,6 +298,8 @@ public partial class TaskbarWindow : Window
     {
         _isClosing = true;
         _timer.Stop();
+        _animationSettleTimer.Stop();
+        StopTaskbarLocationTracking();
 
         try
         {
@@ -296,7 +316,7 @@ public partial class TaskbarWindow : Window
         }
     }
 
-    private void UpdateWindowRegion(IntPtr windowHandle, params Rect[] rects)
+    private void UpdateWindowRegion(IntPtr windowHandle, Rect excludedRect, params Rect[] rects)
     {
         if (!IsWindow(windowHandle))
             return;
@@ -323,6 +343,26 @@ public partial class TaskbarWindow : Window
             }
 
             DeleteObject(newRgn);
+        }
+
+        if (excludedRect != Rect.Empty)
+        {
+            IntPtr excludedRgn = CreateRectRgn((int)excludedRect.Left, (int)excludedRect.Top,
+                (int)excludedRect.Right, (int)excludedRect.Bottom);
+            if (excludedRgn == IntPtr.Zero)
+            {
+                Logger.Error("Taskbar Widget error during CreateRectRgn for the taskbar edge hit-test exclusion.");
+                goto on_error;
+            }
+
+            if (CombineRgn(rgn, rgn, excludedRgn, 4 /*RGN_DIFF*/) == 0)
+            {
+                Logger.Error("Taskbar Widget error during CombineRgn for the taskbar edge hit-test exclusion.");
+                DeleteObject(excludedRgn);
+                goto on_error;
+            }
+
+            DeleteObject(excludedRgn);
         }
 
         if (SetWindowRgn(windowHandle, rgn, true) == 0)
@@ -443,12 +483,48 @@ on_error:
 
         _lastTaskbarHandle = taskbarHandle;
         _lastAutomationMonitor = selectedMonitor;
+        SetTaskbarAnimating(false);
+        StopTaskbarLocationTracking();
+
+        if (taskbarHandle != IntPtr.Zero && IsWindow(taskbarHandle))
+        {
+            _taskbarLocationHook = SetWinEventHook(
+                EVENT_OBJECT_LOCATIONCHANGE,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                IntPtr.Zero,
+                _taskbarLocationChangedCallback,
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT);
+        }
+
         _trayHandle = IntPtr.Zero;
         _widgetElement = null;
         _trayElement = null;
         _taskbarFrameElement = null;
         _pendingAutomationTasks.Clear();
         _automationBounds.Clear();
+    }
+
+    private void OnTaskbarLocationChanged(IntPtr hook, uint eventType, IntPtr hwnd,
+        int idObject, int idChild, uint idEventThread, uint eventTime)
+    {
+        if (_isClosing || eventType != EVENT_OBJECT_LOCATIONCHANGE || hwnd != _lastTaskbarHandle ||
+            idObject != OBJID_WINDOW || idChild != CHILDID_SELF)
+            return;
+
+        SetTaskbarAnimating(true);
+        _animationSettleTimer.Stop();
+        _animationSettleTimer.Start();
+    }
+
+    private void StopTaskbarLocationTracking()
+    {
+        if (_taskbarLocationHook == IntPtr.Zero)
+            return;
+
+        UnhookWinEvent(_taskbarLocationHook);
+        _taskbarLocationHook = IntPtr.Zero;
     }
 
     private void CalculateAndSetPosition(IntPtr taskbarHandle, IntPtr taskbarWindowHandle, bool isMainTaskbarSelected)
@@ -499,14 +575,21 @@ on_error:
             }
 
             GetWindowRect(taskbarHandle, out RECT taskbarHwndRect);
+
             if (GetMaxRectEdgeDelta(taskbarRect, taskbarHwndRect) > 0)
             {
+                SetTaskbarAnimating(true);
+
                 // during taskbar auto-hide animation, UIA can return the previous frame bounds
                 // while the taskbar HWND has already moved. keep the child's existing position
                 // until both rectangles agree, instead of converting the stale screen position
                 // to a faulty taskbar-client offset.
                 return;
             }
+
+            // A temporary bounds match between animation frames is not a settled taskbar.
+            if (!_animationSettleTimer.IsEnabled)
+                SetTaskbarAnimating(false);
 
             int taskbarHeight = taskbarRect.Bottom - taskbarRect.Top;
             int taskbarWidth = taskbarRect.Right - taskbarRect.Left;
@@ -540,7 +623,8 @@ on_error:
             var wRect = PositionWidget(taskbarHandle, taskbarRect, dpiScale, isMainTaskbarSelected, isVertical);
             var vRect = PositionVisualizer(taskbarHandle, taskbarRect, dpiScale, isMainTaskbarSelected, isVertical);
 
-            UpdateWindowRegion(taskbarWindowHandle, wRect, vRect);
+            Rect edgeHitTestExclusion = GetTaskbarEdgeHitTestExclusion(taskbarHandle, taskbarRect, isVertical);
+            UpdateWindowRegion(taskbarWindowHandle, edgeHitTestExclusion, wRect, vRect);
 
             _lastSelectedMonitor = SettingsManager.Current.TaskbarWidgetSelectedMonitor;
         }
@@ -553,6 +637,63 @@ on_error:
     private static int GetMaxRectEdgeDelta(RECT first, RECT second) => Math.Max(
         Math.Max(Math.Abs(first.Left - second.Left), Math.Abs(first.Top - second.Top)),
         Math.Max(Math.Abs(first.Right - second.Right), Math.Abs(first.Bottom - second.Bottom)));
+
+    private static Rect GetTaskbarEdgeHitTestExclusion(IntPtr taskbarHandle, RECT taskbarRect, bool isVertical)
+    {
+        var monitorArea = MonitorUtil.GetMonitor(taskbarHandle).monitorArea;
+        int crossStart = isVertical ? taskbarRect.Left : taskbarRect.Top;
+        int crossEnd = isVertical ? taskbarRect.Right : taskbarRect.Bottom;
+        int monitorStart = (int)(isVertical ? monitorArea.Left : monitorArea.Top);
+        int monitorEnd = (int)(isVertical ? monitorArea.Right : monitorArea.Bottom);
+
+        if (crossStart >= monitorStart && crossEnd <= monitorEnd)
+            return Rect.Empty;
+
+        bool isAtStartEdge = Math.Abs(crossStart - monitorStart) <= Math.Abs(monitorEnd - crossEnd);
+        int screenEdgePixel = isAtStartEdge ? monitorStart : monitorEnd - 1;
+        int localEdgePixel = screenEdgePixel - crossStart;
+        int crossSize = crossEnd - crossStart;
+
+        if (localEdgePixel < 0 || localEdgePixel >= crossSize)
+            return Rect.Empty;
+
+        return isVertical
+            ? new Rect(localEdgePixel, 0, 1, taskbarRect.Bottom - taskbarRect.Top)
+            : new Rect(0, localEdgePixel, taskbarRect.Right - taskbarRect.Left, 1);
+    }
+
+    private void SetTaskbarAnimating(bool isAnimating)
+    {
+        if (_isTaskbarAnimating == isAnimating)
+            return;
+
+        _isTaskbarAnimating = isAnimating;
+        if (!isAnimating)
+            _animationSettleTimer.Stop();
+        WidgetCanvas.IsHitTestVisible = !isAnimating;
+
+        if (isAnimating)
+        {
+            if (IsWidgetInputTarget(Mouse.Captured))
+                Mouse.Capture(null);
+        }
+    }
+
+    private bool IsWidgetInputTarget(IInputElement? inputTarget)
+    {
+        if (inputTarget is not DependencyObject current)
+            return false;
+
+        while (current != null)
+        {
+            if (ReferenceEquals(current, WidgetCanvas))
+                return true;
+
+            current = VisualTreeHelper.GetParent(current) ?? LogicalTreeHelper.GetParent(current);
+        }
+
+        return false;
+    }
 
     private Rect PositionWidget(IntPtr taskbarHandle, RECT taskbarRect, double dpiScale, bool isMainTaskbarSelected, bool isVertical)
     {
@@ -1012,6 +1153,8 @@ on_error:
     {
         _isClosing = true;
         _timer.Stop();
+        _animationSettleTimer.Stop();
+        StopTaskbarLocationTracking();
         _autoHideTimer?.Stop();
         _autoHideTimer = null;
         Widget.StopPlaybackProgress();
