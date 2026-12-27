@@ -498,6 +498,16 @@ on_error:
                 GetWindowRect(taskbarHandle, out taskbarRect);
             }
 
+            GetWindowRect(taskbarHandle, out RECT taskbarHwndRect);
+            if (GetMaxRectEdgeDelta(taskbarRect, taskbarHwndRect) > 0)
+            {
+                // during taskbar auto-hide animation, UIA can return the previous frame bounds
+                // while the taskbar HWND has already moved. keep the child's existing position
+                // until both rectangles agree, instead of converting the stale screen position
+                // to a faulty taskbar-client offset.
+                return;
+            }
+
             int taskbarHeight = taskbarRect.Bottom - taskbarRect.Top;
             int taskbarWidth = taskbarRect.Right - taskbarRect.Left;
 
@@ -537,6 +547,10 @@ on_error:
             _positionUpdateInProgress = false;
         }
     }
+
+    private static int GetMaxRectEdgeDelta(RECT first, RECT second) => Math.Max(
+        Math.Max(Math.Abs(first.Left - second.Left), Math.Abs(first.Top - second.Top)),
+        Math.Max(Math.Abs(first.Right - second.Right), Math.Abs(first.Bottom - second.Bottom)));
 
     private Rect PositionWidget(IntPtr taskbarHandle, RECT taskbarRect, double dpiScale, bool isMainTaskbarSelected, bool isVertical)
     {
