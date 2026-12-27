@@ -174,6 +174,7 @@ public partial class TaskbarWidgetControl : UserControl
     public void SetSmallTaskbarMode(bool isSmallTaskbar)
     {
         _isSmallTaskbar = isSmallTaskbar;
+        MainBorder.Height = isSmallTaskbar ? SmallTaskbarWidgetHeight : DefaultTaskbarWidgetHeight;
         SongArtistContainer.Visibility = !isSmallTaskbar && !_isVertical && !string.IsNullOrEmpty(_actualArtist)
             ? Visibility.Visible
             : Visibility.Collapsed;

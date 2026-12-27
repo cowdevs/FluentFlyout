@@ -48,7 +48,7 @@ public partial class TaskbarVisualizerControl : UserControl
 
     public void SetSmallTaskbarMode(bool isSmallTaskbar)
     {
-        Height = isSmallTaskbar ? SmallTaskbarVisualizerHeight : DefaultTaskbarVisualizerHeight;
+        MainBorder.Height = isSmallTaskbar ? SmallTaskbarVisualizerHeight : DefaultTaskbarVisualizerHeight;
     }
 
     public static void OnTaskbarVisualizerEnabledChanged(bool value)

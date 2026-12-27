@@ -520,6 +520,8 @@ on_error:
 
             Widget.SetSmallTaskbarMode(isSmallTaskbar);
             TaskbarVisualizer.SetSmallTaskbarMode(isSmallTaskbar);
+            Widget.Height = taskbarCrossSize;
+            TaskbarVisualizer.Height = taskbarCrossSize;
 
             // Following SetWindowPos will set the position relative to the parent window,
             // so those coordinates need to be converted.
@@ -569,10 +571,9 @@ on_error:
         Widget.SetVerticalMode(isVertical, isTaskbarOnLeft);
 
         // Calculate widget size
-        var (logicalWidth, logicalHeight) = Widget.CalculateSize(dpiScale);
+        var (logicalWidth, _) = Widget.CalculateSize(dpiScale);
 
         int physicalWidth = (int)(logicalWidth * dpiScale * _scale);
-        int physicalHeight = (int)(logicalHeight * dpiScale);
 
         int taskbarHeight = taskbarRect.Bottom - taskbarRect.Top;
         int taskbarWidth = taskbarRect.Right - taskbarRect.Left;
@@ -585,9 +586,10 @@ on_error:
         //   primarySize = taskbarHeight, positioning runs along Y
         //   crossSize   = taskbarWidth,  widget is centered along X
         //   physicalWidth  = visual extent along primary axis (logical width = visual height after rotation)
-        //   physicalHeight = visual extent along cross axis   (logical height = visual width after rotation)
+        //   physicalHeight = full taskbar cross-axis hit extent
         int primarySize = isVertical ? taskbarHeight : taskbarWidth;
         int crossSize = isVertical ? taskbarWidth : taskbarHeight;
+        int physicalHeight = crossSize;
 
         // Center on the cross axis; both orientations use physicalHeight for the cross dimension
         int crossPos = (crossSize - physicalHeight) / 2;
@@ -766,12 +768,9 @@ on_error:
         int taskbarHeight = taskbarRect.Bottom - taskbarRect.Top;
         int taskbarWidth = taskbarRect.Right - taskbarRect.Left;
 
-        // TaskbarVisualizer.Height (40) is the cross-axis extent for both orientations:
-        //   horizontal: actual height = 40, centered vertically (-1 to match native element alignment)
-        //   vertical:   visual width after rotation = 40, centered horizontally
+        // TaskbarVisualizer spans the full taskbar cross-axis; its highlight remains centered at its original size.
         int crossSize = isVertical ? taskbarWidth : taskbarHeight;
-        int crossOffset = isVertical ? 0 : -1; // -1 aligns with native taskbar elements on horizontal
-        int crossPos = (crossSize - (int)(TaskbarVisualizer.Height * dpiScale)) / 2 + crossOffset;
+        int crossPos = (crossSize - (int)(TaskbarVisualizer.Height * dpiScale)) / 2;
 
         // TaskbarVisualizer.Width (84) is the primary-axis extent for both orientations:
         //   horizontal: actual width = 84

@@ -10,14 +10,12 @@
              Height="40" Width="100"
              TextOptions.TextRenderingMode="ClearType" TextOptions.TextFormattingMode="Ideal"
              FontFamily="{Binding FontFamily}"
-             FlowDirection="{Binding FlowDirection}">
-    <Border Name="MainBorder"
-            CornerRadius="6"
-            MouseEnter="Grid_MouseEnter"
-            MouseLeave="Grid_MouseLeave"
-            MouseLeftButtonUp="Grid_MouseLeftButtonUp"
-            MouseWheel="MainBorder_MouseWheel"
-            ClipToBounds="True">
+             FlowDirection="{Binding FlowDirection}"
+             MouseEnter="Grid_MouseEnter"
+             MouseLeave="Grid_MouseLeave"
+             MouseLeftButtonUp="Grid_MouseLeftButtonUp"
+             MouseWheel="MainBorder_MouseWheel">
+    <Border Name="MainBorder" Height="40" VerticalAlignment="Center" CornerRadius="6" ClipToBounds="True">
         <Grid>
             <Image x:Name="BackgroundImage" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5" Opacity="0.4">
                 <Image.Effect>
@@ -93,24 +91,24 @@
                 <Border x:Name="BottomProgressFill" Width="0" HorizontalAlignment="Left"
                         Background="{DynamicResource MicaWPF.Brushes.SystemAccentColor}" />
             </Grid>
-            <Grid.ContextMenu>
-                <ContextMenu Style="{StaticResource UiContextMenu}" Opened="TaskbarContextMenu_Opened">
-                    <ui:MenuItem x:Name="ContextMenuSessionSwitcher" Header="{DynamicResource ContextMenuSessionSwitcher}">
-                        <ui:MenuItem IsEnabled="False" />
-                    </ui:MenuItem>
-                    <ui:MenuItem x:Name="ContextMenuMediaPlayer" Header="{DynamicResource OpenMediaPlayerText}" Click="ContextMenuMediaPlayer_Click">
-                        <ui:MenuItem.Icon>
-                            <ui:SymbolIcon Symbol="Open20"/>
-                        </ui:MenuItem.Icon>
-                    </ui:MenuItem>
-                    <Separator></Separator>
-                    <ui:MenuItem x:Name="ContextMenuSettings" Header="{DynamicResource TrayIconLeftClickOption1}" Click="ContextMenuSettings_Click">
-                        <ui:MenuItem.Icon>
-                            <ui:SymbolIcon Symbol="Settings20"/>
-                        </ui:MenuItem.Icon>
-                    </ui:MenuItem>
-                </ContextMenu>
-            </Grid.ContextMenu>
         </Grid>
     </Border>
+    <UserControl.ContextMenu>
+        <ContextMenu Style="{StaticResource UiContextMenu}" Opened="TaskbarContextMenu_Opened">
+            <ui:MenuItem x:Name="ContextMenuSessionSwitcher" Header="{DynamicResource ContextMenuSessionSwitcher}">
+                <ui:MenuItem IsEnabled="False" />
+            </ui:MenuItem>
+            <ui:MenuItem x:Name="ContextMenuMediaPlayer" Header="{DynamicResource OpenMediaPlayerText}" Click="ContextMenuMediaPlayer_Click">
+                <ui:MenuItem.Icon>
+                    <ui:SymbolIcon Symbol="Open20"/>
+                </ui:MenuItem.Icon>
+            </ui:MenuItem>
+            <Separator></Separator>
+            <ui:MenuItem x:Name="ContextMenuSettings" Header="{DynamicResource TrayIconLeftClickOption1}" Click="ContextMenuSettings_Click">
+                <ui:MenuItem.Icon>
+                    <ui:SymbolIcon Symbol="Settings20"/>
+                </ui:MenuItem.Icon>
+            </ui:MenuItem>
+        </ContextMenu>
+    </UserControl.ContextMenu>
 </UserControl>
